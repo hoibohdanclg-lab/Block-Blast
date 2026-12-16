@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Смальта — блокова головоломка</title>
+<meta name="claude:search" content="Браузерна блокова головоломка на полі 8×8 у вигляді мозаїки. Гравець перетягує фігури, заповнює рядки та стовпці, набирає очки й комбо. Жанр: block puzzle.">
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#dfe4ee;--ink:#1d2147;--board:#2b2f5e;--cell:#383d72;--btn:#fff;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#12142b;--ink:#eef0ff;--board:#22254a;--cell:#2d3160;--btn:#2d3160}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#12142b;--ink:#eef0ff;--board:#22254a;--cell:#2d3160;--btn:#2d3160}
+*{box-sizing:border-box;margin:0}
+body{background:var(--bg);color:var(--ink);font-family:Unbounded,system-ui,sans-serif;user-select:none;-webkit-user-select:none}
+main{--s:min(92vw,440px,calc(100vh - 290px));min-width:280px;width:var(--s);margin:auto;padding:14px 0}
+header{display:flex;justify-content:space-between;align-items:center;gap:8px}
+h1{font-size:1.3rem;font-weight:800}
+button{font:500 .75rem Unbounded,system-ui,sans-serif;background:var(--btn);color:var(--ink);border:0;border-radius:8px;padding:9px 11px;cursor:pointer}
+button:focus-visible{outline:3px solid #ffb627;outline-offset:2px}
+.score{display:flex;justify-content:space-between;align-items:end;margin:12px 0 8px;font-size:.75rem}
+#score{font-size:2.3rem;font-weight:800;display:block}
+#board{display:grid;grid-template-columns:repeat(8,1fr);gap:3px;background:var(--board);padding:8px;border-radius:14px;position:relative;touch-action:none}
+.c{aspect-ratio:1;background:var(--cell);border-radius:4px}
+.t{background:var(--k);box-shadow:inset 3px 3px 0 #ffffff55,inset -3px -3px 0 #00000040}
+.ghost{background:var(--k);opacity:.45}
+.line{filter:brightness(1.5);box-shadow:0 0 8px #fff}
+.fx{position:fixed;pointer-events:none;z-index:4;border-radius:4px;background:var(--k)}
+#tray{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:14px}
+.slot{height:104px;display:grid;place-items:center;border-radius:12px;background:none;touch-action:none;padding:0}
+.slot.sel{background:var(--btn)}
+.slot.no{opacity:.3}
+.p{display:grid;gap:2px;pointer-events:none}
+.p i{display:block;width:var(--u);height:var(--u);border-radius:3px}
+.gold{display:grid;place-items:center;color:#7a4b00;line-height:1}
+.gold::after{content:'★';font-size:min(4vw,20px)}
+.p i.gold::after{font-size:12px}
+#loser{position:fixed;inset:0;z-index:10;background:#c4122f;color:#fff;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:32px}
+#loser[hidden]{display:none}
+#loser h2{font-size:clamp(2.5rem,13vw,8rem);font-weight:800}
+#loser button{background:#fff;color:#c4122f;font-size:1.1rem;padding:16px 24px}
+#drag{position:fixed;left:0;top:0;pointer-events:none;z-index:5}
+#msg{position:absolute;inset:40% 0 auto;text-align:center;color:#fff;font-weight:800;font-size:1.4rem;text-shadow:0 2px 8px #000;pointer-events:none}
+#over{position:absolute;inset:0;background:#10122be8;color:#fff;border-radius:14px;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:14px;text-align:center;z-index:2}
+#over[hidden]{display:none}
+p.help{font-size:.65rem;line-height:1.7;text-align:center;margin-top:8px;opacity:.75}
+</style>
+</head>
+<body>
+<main>
+<header><h1>Смальта</h1><div><button id="snd">Звук: так</button> <button id="new">Нова гра</button></div></header>
+<div class="score"><div>Рахунок<span id="score">0</span></div><div>Рекорд: <span id="best">0</span></div></div>
+<div id="board"><div id="msg" aria-live="polite"></div>
+<div id="over" hidden><h2>Ходів більше немає</h2><p id="final"></p><button id="again">Грати ще раз</button></div></div>
+<div id="tray"></div>
+<p class="help">Перетягни фігуру на поле. Заповнені рядки й стовпці зникають.<br>Золота плитка ★ у зниклій лінії дає +50.<br>Клавіатура: 1–3, стрілки, Enter.</p>
+</main>
+<div id="loser" role="alertdialog" aria-label="Looser!!!" hidden><h2>Looser!!!</h2><button id="retry">Нова гра</button></div>
+<script>
+const G='#ffe14d';
+let count=0,lucky=0;
+const N=8,$=id=>document.getElementById(id),board=$('board'),tray=$('tray');
+const colors=['#ff5d73','#ffb627','#2ec4a6','#4d9fff','#a77bff','#ff8a3d'];
+const base=[['1'],['11'],['111'],['1111'],['11111'],['11','11'],['111','111'],['111','111','111'],['10','11'],['100','100','111'],['100','111'],['001','111'],['111','010'],['110','011'],['011','110']];
+const rot=s=>[...s[0]].map((_,x)=>s.map(r=>r[x]).reverse().join(''));
+const shapes=base.map(s=>{const set=new Map;for(let i=0;i<4;i++){set.set(s.join(),s);s=rot(s)}return[...set.values()]});
+let grid,pieces,score,combo,miss,best=0,sel=-1,cur={x:0,y:0},drag=null,sound=true,audio;
+try{best=+localStorage.getItem('smalta-best')||0}catch(e){}
+const cells=[...Array(64)].map(()=>{const d=document.createElement('div');d.className='c';board.append(d);return d});
+const rnd=a=>a[Math.random()*a.length|0];
+const cellsOf=s=>s.flatMap((r,y)=>[...r].flatMap((v,x)=>v==='1'?[[x,y]]:[]));
+const fits=(s,px,py)=>cellsOf(s).every(([x,y])=>px+x>=0&&px+x<N&&py+y>=0&&py+y<N&&grid[(py+y)*N+px+x]===null);
+const anyFit=s=>grid.some((_,i)=>fits(s,i%N,i/N|0));
+
+function deal(){
+  // хоча б одна з трьох нових фігур гарантовано вміщується
+  do{pieces=[0,1,2].map(()=>({s:rnd(rnd(shapes)),k:rnd(colors)}))}while(!pieces.some(p=>anyFit(p.s)));
+  // одна золота плитка на кожні десять
+  pieces.forEach(p=>p.g=cellsOf(p.s).map(()=>{if(count%10===0)lucky=Math.random()*10|0;return count++%10===lucky}));
+}
+function start(){
+  grid=Array(64).fill(null);score=combo=miss=0;sel=-1;$('over').hidden=$('loser').hidden=true;$('msg').textContent='';
+  deal();draw();
+}
+function pieceEl(p,u){
+  const d=document.createElement('div');d.className='p';d.style.cssText=`--u:${u};grid-template-columns:repeat(${p.s[0].length},var(--u))`;
+  let j=0;
+  p.s.join('').split('').forEach(v=>{const i=document.createElement('i');if(v==='1'){const g=p.g[j++];i.className=g?'t gold':'t';i.style.setProperty('--k',g?G:p.k)}d.append(i)});
+  return d;
+}
+function draw(){
+  cells.forEach((c,i)=>{c.className='c'+(grid[i]?' t':'')+(grid[i]===G?' gold':'');if(grid[i])c.style.setProperty('--k',grid[i])});
+  $('score').textContent=score;$('best').textContent=best;
+  tray.replaceChildren(...pieces.map((p,n)=>{
+    const b=document.createElement('button');b.className='slot'+(sel===n?' sel':'')+(p&&!anyFit(p.s)?' no':'');
+    b.setAttribute('aria-label',p?'Фігура '+(n+1):'Порожньо');
+    if(p){b.append(pieceEl(p,'17px'));b.onpointerdown=e=>grab(e,n)}
+    return b;
+  }));
+}
+function fullLines(g){
+  const out=[];
+  for(let a=0;a<N;a++){
+    const row=[...Array(N)].map((_,b)=>a*N+b),col=row.map((_,b)=>b*N+a);
+    [row,col].forEach(l=>{if(l.every(i=>g[i]))out.push(l)});
+  }
+  return out;
+}
+function preview(p,x,y){
+  draw();
+  if(!p||!fits(p.s,x,y))return;
+  const g=[...grid];
+  cellsOf(p.s).forEach(([a,b],j)=>{const i=(y+b)*N+x+a,k=p.g[j]?G:p.k;g[i]=k;cells[i].classList.add('ghost');if(k===G)cells[i].classList.add('gold');cells[i].style.setProperty('--k',k)});
+  fullLines(g).flat().forEach(i=>cells[i].classList.add('line'));
+}
+function beep(f,len){
+  if(!sound)return;
+  try{audio=audio||new AudioContext();audio.resume();const o=audio.createOscillator(),g=audio.createGain(),t=audio.currentTime;
+  o.type='triangle';o.frequency.value=f;g.gain.setValueAtTime(.15,t);g.gain.exponentialRampToValueAtTime(.001,t+len);
+  o.connect(g).connect(audio.destination);o.start(t);o.stop(t+len)}catch(e){}
+}
+function place(n,x,y){
+  const p=pieces[n];
+  if(!p||!fits(p.s,x,y))return false;
+  const list=cellsOf(p.s);
+  list.forEach(([a,b],j)=>grid[(y+b)*N+x+a]=p.g[j]?G:p.k);
+  score+=list.length;
+  const lines=fullLines(grid),gone=new Set(lines.flat());
+  $('msg').textContent='';
+  const old=[...grid];
+  if(lines.length){
+    combo++;miss=0;
+    let pts=10*lines.length*(lines.length+1)/2*combo;
+    const stars=[...gone].filter(i=>grid[i]===G).length;
+    pts+=50*stars;
+    gone.forEach(i=>grid[i]=null);
+    const clean=grid.every(v=>!v);if(clean)pts+=200;
+    score+=pts;
+    $('msg').textContent=(clean?'Чисте поле! ':combo>1?`Комбо ×${combo} `:'')+(stars?'★ ':'')+'+'+pts;
+    setTimeout(()=>$('msg').textContent='',900);
+    beep(440+combo*110,.35);
+  }else{if(++miss>=3)combo=0;beep(220,.1)}
+  pieces[n]=null;sel=-1;
+  if(pieces.every(v=>!v))deal();
+  if(score>best){best=score;try{localStorage.setItem('smalta-best',best)}catch(e){}}
+  draw();
+  if(gone.size)shatter([...gone],old,x+(p.s[0].length-1)/2,y+(p.s.length-1)/2,lines.length+combo-1);
+  if(!pieces.some(v=>v&&anyFit(v.s))){$('final').textContent='Твій рахунок: '+score;$('over').hidden=false;if(score<100){$('loser').hidden=false;$('retry').focus()}}
+  return true;
+}
+function fx(x,y,w,h,color){
+  const d=document.createElement('i');d.className='fx';
+  d.style.cssText=`left:${x}px;top:${y}px;width:${w}px;height:${h}px;--k:${color}`;
+  document.body.append(d);return d;
+}
+const run=(el,frames,opt)=>el.animate(frames,{fill:'both',...opt}).onfinish=()=>el.remove();
+// хвиля руйнування розходиться від щойно поставленої фігури
+function shatter(list,colorsAt,ox,oy,power){
+  if(matchMedia('(prefers-reduced-motion:reduce)').matches)return;
+  const str=Math.min(power,5);
+  list.forEach(i=>{
+    const r=cells[i].getBoundingClientRect(),s=r.width,dx=i%N-ox,dy=(i/N|0)-oy,delay=Math.hypot(dx,dy)*45,k=colorsAt[i];
+    run(fx(r.left,r.top,s,s,k),[{transform:'scale(1)'},{transform:'scale(1.3)',filter:'brightness(2.5)',offset:.7},{transform:'scale(0)'}],{duration:180,delay});
+    for(let n=0;n<7;n++){
+      const w=s*(.15+Math.random()*.25),vx=(Math.random()-.5+dx*.12)*s*(3+str),vy=-(Math.random()+.3)*s*(1.5+str*.4),spin=(Math.random()-.5)*900;
+      const el=fx(r.left+s/2-w/2,r.top+s/2-w/2,w,w,k);
+      el.style.clipPath='polygon(50% 0,100% 100%,0 70%)';
+      run(el,[{transform:'none',opacity:0},{opacity:1,offset:.05},{transform:`translate(${vx*.6}px,${vy}px) rotate(${spin*.5}deg)`,opacity:1,offset:.4},{transform:`translate(${vx}px,${vy+s*6}px) rotate(${spin}deg) scale(.4)`,opacity:0}],{duration:650+Math.random()*350,delay:delay+100});
+    }
+  });
+  const r=board.getBoundingClientRect(),a=4+str*2;
+  board.animate([0,1,-1,.7,-.5,.2,0].map(v=>({transform:`translate(${v*a}px,${-v*a*.6}px) rotate(${v*str*.25}deg)`})),{duration:380,delay:80});
+  const ring=fx(r.left+(ox+.5)*r.width/N-30,r.top+(oy+.5)*r.height/N-30,60,60,'transparent');
+  ring.style.cssText+=';border:5px solid #fff;border-radius:50%';
+  run(ring,[{transform:'scale(.2)',opacity:.9},{transform:`scale(${4+str})`,opacity:0}],{duration:450});
+  for(let n=0;n<str;n++)setTimeout(()=>beep(300+n*140,.12),n*70);
+  navigator.vibrate?.(20+str*10);
+}
+function grab(e,n){
+  if(drag||!$('over').hidden)return;
+  e.preventDefault();sel=-1;
+  const p=pieces[n],size=cells[0].offsetWidth,el=pieceEl(p,size+'px');
+  el.id='drag';el.style.gap='3px';document.body.append(el);
+  drag={n,el,size,lift:e.pointerType==='mouse'?0:80,id:e.pointerId};
+  move(e);
+}
+function move(e){
+  if(!drag||e.pointerId!==drag.id)return;
+  const {el,size,lift,n}=drag,left=e.clientX-el.offsetWidth/2,top=e.clientY-el.offsetHeight/2-lift;
+  el.style.transform=`translate(${left}px,${top}px)`;
+  const r=cells[0].getBoundingClientRect();
+  drag.x=Math.round((left-r.left)/(size+3));drag.y=Math.round((top-r.top)/(size+3));
+  preview(pieces[n],drag.x,drag.y);
+}
+function drop(e){
+  if(!drag||e.pointerId!==drag.id)return;
+  const {n,el,x,y}=drag;drag=null;el.remove();
+  if(e.type==='pointercancel'||!place(n,x,y))draw();
+}
+addEventListener('pointermove',move);
+addEventListener('pointerup',drop);
+addEventListener('pointercancel',drop);
+addEventListener('keydown',e=>{
+  if(!$('over').hidden||drag)return;
+  if('123'.includes(e.key)&&pieces[e.key-1]){sel=e.key-1;cur={x:0,y:0}}
+  else if(sel<0)return;
+  const d={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key],s=pieces[sel].s;
+  if(d){e.preventDefault();cur.x=Math.max(0,Math.min(N-s[0].length,cur.x+d[0]));cur.y=Math.max(0,Math.min(N-s.length,cur.y+d[1]))}
+  if(e.key==='Enter'){e.preventDefault();if(place(sel,cur.x,cur.y))return}
+  if(e.key==='Escape'){sel=-1;draw();return}
+  preview(pieces[sel],cur.x,cur.y);
+});
+$('new').onclick=$('again').onclick=$('retry').onclick=e=>{e.target.blur();start()};
+$('snd').onclick=e=>{sound=!sound;e.target.textContent='Звук: '+(sound?'так':'ні')};
+start();
+</script>
+</body>
+</html>
